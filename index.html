@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lantern Waves</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Lantern Waves</h1>
+    <p>Classroom sound wave lab — adjust, see, and hear. All local.</p>
+  </header>
+
+  <main>
+    <aside class="controls">
+      <div class="control-group">
+        <label>Waveform</label>
+        <select id="waveform">
+          <option value="sine">Sine</option>
+          <option value="square">Square</option>
+          <option value="sawtooth">Sawtooth</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label>Frequency <span class="value" id="freq-val">440 Hz</span></label>
+        <input type="range" id="freq" min="20" max="2000" value="440" step="1">
+      </div>
+
+      <div class="control-group">
+        <label>Amplitude <span class="value" id="amp-val">0.5</span></label>
+        <input type="range" id="amp" min="0" max="1" value="0.5" step="0.01">
+      </div>
+
+      <button id="play" class="primary">Play tone</button>
+      <button id="stop" class="secondary" disabled>Stop</button>
+
+      <div class="presets">
+        <h3>Saved presets</h3>
+        <div id="preset-list" class="preset-list"></div>
+        <button id="save-preset" class="secondary">Save current as preset</button>
+      </div>
+    </aside>
+
+    <section class="canvas-wrap">
+      <canvas id="wave"></canvas>
+      <div class="info-bar">
+        <div>Period: <strong id="period">2.27 ms</strong></div>
+        <div>Wavelength: <strong id="wavelength">0.78 m</strong></div>
+        <div>Speed of sound: <strong>343 m/s</strong></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const canvas = document.getElementById('wave');
+    const ctx = canvas.getContext('2d');
+    const freqInput = document.getElementById('freq');
+    const ampInput = document.getElementById('amp');
+    const waveformSelect = document.getElementById('waveform');
+    const freqVal = document.getElementById('freq-val');
+    const ampVal = document.getElementById('amp-val');
+    const periodEl = document.getElementById('period');
+    const wavelengthEl = document.getElementById('wavelength');
+    const playBtn = document.getElementById('play');
+    const stopBtn = document.getElementById('stop');
+    const presetList = document.getElementById('preset-list');
+    const savePresetBtn = document.getElementById('save-preset');
+
+    let audioCtx = null;
+    let oscillator = null;
+    let gainNode = null;
+    let animId = null;
+    let phase = 0;
+
+    function resize() {
+      const wrap = canvas.parentElement;
+      canvas.width = wrap.clientWidth;
+      canvas.height = wrap.clientHeight - 48;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    function updateLabels() {
+      const f = parseFloat(freqInput.value);
+      const a = parseFloat(ampInput.value);
+      freqVal.textContent = f + ' Hz';
+      ampVal.textContent = a.toFixed(2);
+      const period = 1000 / f;
+      periodEl.textContent = period.toFixed(2) + ' ms';
+      const wavelength = 343 / f;
+      wavelengthEl.textContent = wavelength.toFixed(2) + ' m';
+    }
+
+    function draw() {
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const f = parseFloat(freqInput.value);
+      const a = parseFloat(ampInput.value);
+      const type = waveformSelect.value;
+
+      ctx.strokeStyle = '#e8a54b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+
+      const samples = w;
+      const speed = 0.08 * (f / 440);
+
+      for (let x = 0; x < samples; x++) {
+        const t = (x / samples) * 4 * Math.PI + phase;
+        let y;
+        if (type === 'sine') {
+          y = Math.sin(t * (f / 220));
+        } else if (type === 'square') {
+          y = Math.sign(Math.sin(t * (f / 220)));
+        } else {
+          y = (2 / Math.PI) * Math.atan(Math.tan(t * (f / 220) / 2));
+        }
+        const py = h / 2 - y * a * (h * 0.4);
+        if (x === 0) ctx.moveTo(x, py);
+        else ctx.lineTo(x, py);
+      }
+      ctx.stroke();
+
+      // center line
+      ctx.strokeStyle = '#2a3441';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(w, h / 2);
+      ctx.stroke();
+
+      phase += speed;
+      animId = requestAnimationFrame(draw);
+    }
+
+    function startAudio() {
+      if (audioCtx) return;
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      oscillator = audioCtx.createOscillator();
+      gainNode = audioCtx.createGain();
+      oscillator.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+      oscillator.type = waveformSelect.value;
+      oscillator.frequency.value = parseFloat(freqInput.value);
+      gainNode.gain.value = parseFloat(ampInput.value) * 0.3;
+      oscillator.start();
+    }
+
+    function stopAudio() {
+      if (oscillator) {
+        oscillator.stop();
+        oscillator.disconnect();
+        gainNode.disconnect();
+        oscillator = null;
+        gainNode = null;
+      }
+      if (audioCtx) {
+        audioCtx.close();
+        audioCtx = null;
+      }
+    }
+
+    function updateAudio() {
+      if (oscillator) {
+        oscillator.type = waveformSelect.value;
+        oscillator.frequency.value = parseFloat(freqInput.value);
+        gainNode.gain.value = parseFloat(ampInput.value) * 0.3;
+      }
+    }
+
+    playBtn.addEventListener('click', () => {
+      startAudio();
+      playBtn.disabled = true;
+      stopBtn.disabled = false;
+    });
+
+    stopBtn.addEventListener('click', () => {
+      stopAudio();
+      playBtn.disabled = false;
+      stopBtn.disabled = true;
+    });
+
+    freqInput.addEventListener('input', () => { updateLabels(); updateAudio(); });
+    ampInput.addEventListener('input', () => { updateLabels(); updateAudio(); });
+    waveformSelect.addEventListener('change', updateAudio);
+
+    // Presets
+    const STORAGE_KEY = 'lantern-waves-presets';
+
+    function loadPresets() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+      } catch {
+        return [];
+      }
+    }
+
+    function savePresets(list) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    }
+
+    function renderPresets() {
+      const list = loadPresets();
+      presetList.innerHTML = '';
+      if (list.length === 0) {
+        presetList.innerHTML = '<div style="color:var(--muted);font-size:0.8rem;">No presets yet</div>';
+        return;
+      }
+      list.forEach((p, i) => {
+        const div = document.createElement('div');
+        div.className = 'preset-item';
+        div.innerHTML = `<span>${p.name}</span>`;
+        const loadBtn = document.createElement('button');
+        loadBtn.textContent = 'Load';
+        loadBtn.onclick = () => {
+          freqInput.value = p.freq;
+          ampInput.value = p.amp;
+          waveformSelect.value = p.waveform;
+          updateLabels();
+          updateAudio();
+        };
+        const delBtn = document.createElement('button');
+        delBtn.textContent = 'Del';
+        delBtn.style.marginLeft = '0.25rem';
+        delBtn.onclick = () => {
+          const updated = loadPresets().filter((_, idx) => idx !== i);
+          savePresets(updated);
+          renderPresets();
+        };
+        div.appendChild(loadBtn);
+        div.appendChild(delBtn);
+        presetList.appendChild(div);
+      });
+    }
+
+    savePresetBtn.addEventListener('click', () => {
+      const name = prompt('Preset name:', 'Preset ' + (loadPresets().length + 1));
+      if (!name) return;
+      const list = loadPresets();
+      list.push({
+        name,
+        freq: parseFloat(freqInput.value),
+        amp: parseFloat(ampInput.value),
+        waveform: waveformSelect.value
+      });
+      savePresets(list);
+      renderPresets();
+    });
+
+    updateLabels();
+    renderPresets();
+    draw();
+  </script>
+</body>
+</html>
